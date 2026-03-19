@@ -1,10 +1,8 @@
 # edge-anomaly-mesh
 
-## Project Overview
+A distributed anomaly detection system that simulates cargo monitoring in supply chains. It classifies IoT sensor motion data (accelerometer/gyroscope at 50-100 Hz) into 4 motion types (IDLE, TERRESTRIAL, MARITIME, LIFT) and detects anomalies in real-time.
 
-Edge-anomly-mesh is a hybrid mesh network simulation system for detecting anomalies in cargo sensor data. It simulates IoT devices attached to packages moving between distribution hubs, generating accelerometer/gyroscope data that is classified into 4 motion types (IDLE, TERRESTRIAL, MARITIME, LIFT) with anomaly detection.
-
-This is a simulation-based project.
+> **Note:** This is a skeleton codebase with extensive TODO comments. Most modules have scaffolding but incomplete implementations.
 
 ---
 
@@ -100,73 +98,63 @@ Traditional logistics discovers problems at delivery. Anomaly detection shifts t
 
 ---
 
-## What We Are Building
-
-A distributed anomaly detection system that simulates cargo monitoring networks.
-
 ## Tech Stack
 
-- [Redis](https://redis.io/) - In-memory message broker for real-time sensor data streaming between nodes
-- [PyTorch](https://pytorch.org/) - Deep learning framework for motion classification and anomaly detection models
-- [SQLite](https://www.sqlite.org/) - Lightweight database for storing inference results and anomaly events
-- [Tkinter](https://docs.python.org/3/library/tkinter.html) - Python GUI library for the real-time visualization dashboard
+- **Python 3** - Core language
+- **[Redis](https://redis.io/)** - Message broker for real-time sensor data streaming (pub/sub)
+- **[PyTorch](https://pytorch.org/)** - Deep learning framework for motion classification
+- **[SQLite](https://www.sqlite.org/)** - Database for storing inference results and anomaly events
+- **[Tkinter](https://docs.python.org/3/library/tkinter.html)** - GUI library for the dashboard
+- **[NumPy](https://numpy.org/) / [SciPy](https://scipy.org/)** - Numerical computing and signal processing
 
+---
 
 ## Architecture
 
-The project is organized into 4 modules with the database at the center:
+The project is organized into 4 modules connected via Redis pub/sub:
 
 ```
-                    ┌──────────────────┐
-                    │  node-simulator  │
-                    │     (Team 1)     │
-                    └────────┬─────────┘
-                             │
-                             ▼
-                    ┌──────────────────┐
-    ┌───────────────│    database      │───────────────┐
-    │               │     (Team 3)     │               │
-    │               └──────────────────┘               │
-    │                        │                         │
-    ▼                        ▼                         ▼
-┌───┴───┐                                          ┌───┴───┐
-│  ml   │◄────────────────────────────────────────►│  ui   │
-│(Team 2)                                          │(Team 4)
-└───────┘                                          └───────┘
+node-simulator  ──►  ml  ──►  database  ──►  ui
+   (Team 1)       (Team 2)    (Team 3)     (Team 4)
 ```
 
-### Team 1: Node Simulator (`node-simulator/`)
-- Generates simulated sensor data at 50-100 Hz
-- Motion generators in `motion_generators/` create realistic patterns for each motion type
-- `node_simulator.py` - Manages sensor nodes attached to cargo
-- `hub_manager.py` - Network topology of distribution hubs and routes
-- `redis_publisher.py` - Publishes to Redis channel `sensor:raw:{node_id}`
-- `training_data_generator.py` - Creates labeled datasets for ML training
-- `run_simulator.py` - Main entry point
+**Inter-module communication:**
+- Raw sensor data: `sensor:raw:{node_id}` channel
+- Inference results: `inference:results:{node_id}` channel
 
-### Team 2: Machine Learning (`ml/`)
-- Subscribes to `sensor:raw:*` channels
-- Buffers 2-5 second windows, extracts features (RMS, peaks, variance, FFT)
-- Classifies motion using PyTorch model
-- Detects anomalies via K-means clustering
-- Publishes results to `inference:results:{node_id}`
-
-### Team 3: Database (`database/`)
-- SQLite with 3 tables: `inference_results`, `nodes`, `anomaly_events`
-- Subscribes to `inference:results:*`
-- Provides query functions for Team 2 and Team 4
-
-### Team 4: UI (`ui/`)
-- Tkinter dashboard with tabs: Network map, Anomalies feed, Analytics charts, Node details
+### Module Overview
 
 | Directory | Description |
 |-----------|-------------|
-| [node-simulator](node-simulator/) | Sensor simulation, motion generators, and training data generation |
-| [ml](ml/) | Motion classification and anomaly detection models |
-| [database](database/) | SQLite storage and query functions for inference results |
-| [ui](ui/) | Tkinter dashboard for real-time visualization |
-| tests/ | Test suites for all modules |
-| data/ | Generated training and simulation data |
+| [node-simulator/](node-simulator/) | Sensor simulation and data generation |
+| [ml/](ml/) | Motion classification and anomaly detection |
+| [database/](database/) | SQLite persistence and queries |
+| [ui/](ui/) | Tkinter dashboard for visualization |
+| [scripts/](scripts/) | Redis pub/sub tools and data generation scripts |
+| [tests/](tests/) | Pytest test suites |
+| [data/](data/) | Generated training and simulation data |
+| [models/](models/) | Saved ML model weights |
+
+### Node Simulator (`node-simulator/`)
+- `simulation.py` - Main entry point
+- `src/` - Motion generators: `idle.py`, `terrestrial.py`, `maritime.py`, `lift.py`, `anomalies.py`
+- `src/node.py`, `src/hub.py`, `src/route.py` - Network topology classes
+- `nodeConfig.json` - Configuration
+
+### Machine Learning (`ml/`)
+- `train_classifier.py` - PyTorch MLP training (20 features → 64 → 32 → 4 classes)
+- `feature_extraction.py` - Windowed feature engineering (RMS, peaks, variance, FFT)
+- `redis_insteam.py`, `redis_outstream.py` - Redis pub/sub integration
+- `data_pipeline.py` - Data loading and preprocessing
+- `classifier/` - Model definitions
+
+### Database (`database/`)
+- `schema.py` - Table definitions (`inference_results`, `nodes`, `anomaly_events`)
+- `queries.py` - Query functions
+- `redis_listener.py` - Subscribes to inference results
+
+### UI (`ui/`)
+- Tkinter dashboard with tabs: Network, Anomalies, Analytics, Node Details
 
 ---
 
@@ -200,42 +188,109 @@ The system learns to classify movement into 4 categories:
 
 ---
 
-## Redis Message Formats
-
-**Sensor data** (`sensor:raw:{node_id}`):
-```json
-{"node_id": "node_001", "timestamp": 1702656000.123, "accel": {"x": 0.05, "y": -0.02, "z": 9.81}, "gyro": {"x": 0.001, "y": 0.002, "z": 0.0}, "location": "hub_A", "motion_state_ground_truth": "idle"}
-```
-
-**Inference results** (`inference:results:{node_id}`):
-```json
-{"node_id": "node_001", "timestamp": 1702656000.123, "motion_class": "IDLE", "motion_confidence": 0.95, "anomaly_flag": false, "anomaly_score": 0.12}
-```
-## Commands
+## Development Setup
 
 ```bash
-# Run simulator
-python node-simulator/run_simulator.py
-python node-simulator/run_simulator.py --nodes 10 --duration 60
+# Install dependencies for each module
+pip install -r ml/requirements.txt
+pip install -r database/requirements.txt
+pip install -r node-simulator/requirements.txt
+
+# Start Redis via Docker (required for inter-module communication)
+docker run --name redis-server -p 6379:6379 -d redis:latest
+
+# Stop/start Redis
+docker stop redis-server
+docker start redis-server
+```
+
+---
+
+## Common Commands
+
+```bash
+# Run sensor simulator
+python node-simulator/simulation.py
 
 # Generate training data
-python node-simulator/training_data_generator.py --samples 1000 --output data/training
+python scripts/generate_init_data.py --duration 30
 
-# Run tests
+# Train ML model
+python ml/train_classifier.py
+python ml/train_classifier.py --epochs 200 --batch-size 64 --learning-rate 0.0005
+
+# Run all tests
 pytest tests/
 
-# Run specific test module
-pytest tests/test-node-simulator/
-pytest tests/test-ml/
-pytest tests/test-database/
+# Run specific test modules
+pytest tests/test-data-engineering/
+pytest tests/test-machine-learning/
+pytest tests/test-databases/
+
+# Run a single test file
+pytest tests/test-machine-learning/test_feature_extraction.py
+```
+
+---
+
+## Data Formats
+
+**Raw Sensor Data** (node-simulator → ml via `sensor:raw:{node_id}`):
+```json
+{
+  "m_type": "raw-data",
+  "m_id": "node_001_12345",
+  "event_id": "node_001_2026-01-22T18:52:14.818400",
+  "node_id": "node_001",
+  "timestamp": "2026-01-22T18:52:14.818400",
+  "accel_mss": {"x": 0.05, "y": 0.02, "z": 9.81},
+  "gyro_rads": {"x": 0.01, "y": 0.01, "z": 0.01},
+  "meta": {"sample_rate_hz": 50, "battery_pct": 95, "sim_mode": "IDLE", "sim_anomaly": false}
+}
+```
+
+**Inference Output** (ml → database via `inference:results:{node_id}`):
+```json
+{
+  "m_type": "inference-output",
+  "m_id": "ml_00001",
+  "event_id": "node_001_2026-01-22T18:52:14.818400",
+  "node_id": "node_001",
+  "timestamp": "2026-01-22T18:52:14.818400",
+  "classification": "IDLE",
+  "confidence": 0.95,
+  "is_anomaly": false,
+  "anomaly_score": 0.12
+}
+```
+
+---
+
+## Redis Pub/Sub Testing
+
+```bash
+# Monitor all Redis activity (useful for debugging)
+docker exec -it redis-server redis-cli monitor
+
+# List active pub/sub channels
+docker exec -it redis-server redis-cli pubsub channels
+
+# Manual publish/subscribe for testing
+cd scripts
+python redis_sub.py sensor:raw:node_001    # Terminal 1: subscribe
+python redis_pub.py sensor:raw:node_001    # Terminal 2: publish
 ```
 
 ## Key Constraints
 
-- Timestamps must increase monotonically
-- `motion_class` must be: IDLE, TERRESTRIAL, MARITIME, LIFT, or UNKNOWN
-- `anomaly_score` must be in range [0, 1]
-- Database queries should respond in < 500ms
-- Handle duplicate/out-of-order messages gracefully
+- **Motion classes:** `IDLE`, `TERRESTRIAL`, `MARITIME`, `LIFT`, `UNKNOWN` (always uppercase)
+- **Scores:** `anomaly_score` and `confidence` must be in range [0.0, 1.0]
+- **Sample rate:** 50-100 Hz (default 50)
+- **Timestamps:** Must increase monotonically; use ISO 8601 with microseconds
+- **Database:** Queries must respond in < 500ms
+- **Messaging:** Handle out-of-order/duplicate messages gracefully
 
-
+### ID Formats
+- `node_id`: `node_{number}` (e.g., `node_001`)
+- `hub_id`: `hub_{city}_{number}` (e.g., `hub_nyc_01`)
+- `event_id`: `{node_id}_{timestamp}` (e.g., `node_001_2026-01-22T18:52:14.818400`)
